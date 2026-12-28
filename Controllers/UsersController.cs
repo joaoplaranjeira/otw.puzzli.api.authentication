@@ -33,7 +33,7 @@ public sealed class UsersController : ControllerBase
         }
 
         var user = await _userService.GetCurrentAsync(userId, cancellationToken);
-        return user is null ? NotFound() : Ok(user);
+        return user is null ? Unauthorized() : Ok(user);
     }
 
     [HttpGet("{id:long}")]

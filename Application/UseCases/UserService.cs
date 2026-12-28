@@ -19,7 +19,7 @@ public sealed class UserService : IUserService
 
     public async Task<IReadOnlyList<UserResponse>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        return await _userRepository.WithLockedUserAsync<IReadOnlyList<UserResponse>>(_scope.ActorId, async actor =>
+        return await _userRepository.ReadSnapshotAsync<IReadOnlyList<UserResponse>>(async () =>
         {
         await CheckActorAsync(PermissionKeys.UsersView, cancellationToken);
         var users = await _userRepository.GetAllAsync(_scope.Global ? null : _scope.CompanyId, cancellationToken);
@@ -36,11 +36,13 @@ public sealed class UserService : IUserService
     public async Task<UserResponse?> GetByIdAsync(long id, CancellationToken cancellationToken = default,
         string permission = PermissionKeys.UsersView)
     {
-        return await _userRepository.WithLockedUserAsync<UserResponse>(id, async user =>
+        return await _userRepository.ReadSnapshotAsync<UserResponse?>(async () =>
         {
             await CheckActorAsync(permission, cancellationToken);
+            var user = await _userRepository.GetByIdAsync(id, cancellationToken);
+            if (user == null) return null;
             return !_scope.Allows(user.CompanyId, user.Profile) ? null! : await MapAsync(user, cancellationToken);
-        }, cancellationToken, _scope.ActorId);
+        }, cancellationToken);
     }
 
     public async Task<UserResponse> CreateAsync(
@@ -156,8 +158,13 @@ public sealed class UserService : IUserService
     public async Task<UserResponse?> GetCurrentAsync(long id, CancellationToken cancellationToken)
     {
         if (id != _scope.ActorId) return null;
-        return await _userRepository.WithLockedUserAsync<UserResponse>(id, async user =>
-            user.IsActive ? await MapAsync(user, cancellationToken) : null!, cancellationToken);
+        return await _userRepository.ReadSnapshotAsync<UserResponse?>(async () =>
+        {
+            var user = await _userRepository.GetByIdAsync(id, cancellationToken);
+            if (user == null) return null;
+            var response = await MapAsync(user, cancellationToken);
+            return _scope.IsCurrent(user, response.Permissions) ? response : null;
+        }, cancellationToken);
     }
 
     private async Task<UserResponse> MapAsync(User user, CancellationToken cancellationToken) => new()

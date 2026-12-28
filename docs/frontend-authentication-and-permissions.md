@@ -356,7 +356,7 @@ Não usar apenas o conteúdo descodificado do JWT para dados de perfil. A descod
 | --- | --- |
 | `200` | Pedido concluído |
 | `201` | Utilizador criado |
-| `400` | DTO inválido, OTP inválido/expirado, bloqueio ou limite de pedidos |
+| `400` | DTO inválido ou código OTP inválido, expirado ou bloqueado durante a validação |
 | `401` | Token ausente, inválido ou expirado; terminar sessão |
 | `403` | Sessão válida sem a permissão necessária |
 | `404` | Utilizador inexistente |

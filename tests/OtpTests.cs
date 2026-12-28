@@ -48,6 +48,7 @@ public sealed class OtpTests : IAsyncLifetime, IEmailService, ITokenService
         await new UserRepository(db).ReplacePermissionsAsync(actor.Id, permissions);
         var principal = new ClaimsPrincipal(new ClaimsIdentity([
             new Claim("companyId", company.ToString()), new Claim("sub", actor.Id.ToString()),
+            new Claim("email", actor.Email!),
             ..permissions.Select(p => new Claim("permissions", p))
         ], "test"));
         var users = new UserService(new UserRepository(db), new UserScope(principal));
@@ -74,6 +75,7 @@ public sealed class OtpTests : IAsyncLifetime, IEmailService, ITokenService
         Assert.Equal("changed@example.test", (await users.GetByIdAsync(created.Id))!.Email);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => users.ReplacePermissionsAsync(other.Id, ["management.reports.manage"]));
         await new UserRepository(db).ReplacePermissionsAsync(actor.Id, ["users.view"]);
+        Assert.Null(await users.GetCurrentAsync(actor.Id, default));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => users.GetAllAsync());
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => users.ReplacePermissionsAsync(actor.Id, permissions));
     }

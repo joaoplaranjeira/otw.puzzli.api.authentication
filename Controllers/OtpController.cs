@@ -46,6 +46,7 @@ public class OtpController : ControllerBase
             _logger.LogInformation("OTP delivery processed");
             return Ok(result);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _logger.LogError("OTP operation failed: {ErrorType}", ex.GetType().Name);
@@ -74,6 +75,7 @@ public class OtpController : ControllerBase
             var userAgent = Request.Headers.UserAgent.ToString();
 
             var result = await _otpService.ValidateOtpAsync(request.Email, request.Code, ipAddress, userAgent, cancellationToken);
+            if (!result.Success) await Task.Delay(250, cancellationToken);
 
             if (!result.Success)
             {
@@ -83,6 +85,7 @@ public class OtpController : ControllerBase
             _logger.LogInformation("OTP validated");
             return Ok(result);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _logger.LogError("OTP operation failed: {ErrorType}", ex.GetType().Name);

@@ -73,9 +73,9 @@ public sealed class BootstrapAdminSeeder
         }
         else
         {
-            user.IsActive = true;
-            user.Role = "Administrator";
-            user.Profile ??= "Administrador";
+            if (user.CompanyId != _options.CompanyId || user.Username != username ||
+                user.Role != "Administrator" || user.Profile != "Administrador" || !user.IsActive)
+                throw new InvalidOperationException("Bootstrap identity does not match the configured administrator.");
         }
 
         var assignedPermissions = await _context.UserPermissions

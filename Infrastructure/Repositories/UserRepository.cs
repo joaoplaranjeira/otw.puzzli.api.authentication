@@ -61,6 +61,16 @@ public sealed class UserRepository : IUserRepository
             .OrderBy(permission => permission)
             .ToListAsync(cancellationToken);
 
+    public async Task<T> ReadSnapshotAsync<T>(Func<Task<T>> action, CancellationToken ct)
+    {
+        var isolation = _context.Database.ProviderName == "Pomelo.EntityFrameworkCore.MySql"
+            ? System.Data.IsolationLevel.RepeatableRead : System.Data.IsolationLevel.Serializable;
+        await using var tx = await _context.Database.BeginTransactionAsync(isolation, ct);
+        var result = await action();
+        await tx.CommitAsync(ct);
+        return result;
+    }
+
     public async Task InvalidateCodesAsync(string email, CancellationToken ct)
     {
         var normalized = NormalizeEmail(email);

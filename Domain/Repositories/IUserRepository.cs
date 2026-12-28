@@ -4,6 +4,7 @@ namespace Domain.Repositories;
 
 public interface IUserRepository
 {
+    Task<T> ReadSnapshotAsync<T>(Func<Task<T>> action, CancellationToken ct);
     Task InvalidateCodesAsync(string email, CancellationToken ct);
     Task<T?> WithLockedUserAsync<T>(long id, Func<User, Task<T>> action, CancellationToken ct, long? actorId = null) where T : class;
     Task<User?> GetByIdAsync(long id, CancellationToken cancellationToken = default);
