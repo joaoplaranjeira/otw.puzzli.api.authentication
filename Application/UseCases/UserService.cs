@@ -8,16 +8,19 @@ public sealed class UserService : IUserService
 {
     private readonly IUserRepository _userRepository;
 
-    public UserService(IUserRepository userRepository)
+    private readonly Application.Security.UserScope _scope;
+
+    public UserService(IUserRepository userRepository, Application.Security.UserScope scope)
     {
         _userRepository = userRepository;
+        _scope = scope;
     }
 
     public async Task<IReadOnlyList<UserResponse>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        var users = await _userRepository.GetAllAsync(cancellationToken);
+        var users = await _userRepository.GetAllAsync(_scope.Global ? null : _scope.CompanyId, cancellationToken);
         var responses = new List<UserResponse>(users.Count);
-        foreach (var user in users)
+        foreach (var user in users.Where(u => _scope.Allows(u.CompanyId, u.Profile)))
         {
             responses.Add(await MapAsync(user, cancellationToken));
         }
@@ -28,7 +31,7 @@ public sealed class UserService : IUserService
     public async Task<UserResponse?> GetByIdAsync(long id, CancellationToken cancellationToken = default)
     {
         var user = await _userRepository.GetByIdAsync(id, cancellationToken);
-        return user is null ? null : await MapAsync(user, cancellationToken);
+        return user is null || !_scope.Allows(user.CompanyId, user.Profile) ? null : await MapAsync(user, cancellationToken);
     }
 
     public async Task<UserResponse> CreateAsync(
@@ -36,6 +39,9 @@ public sealed class UserService : IUserService
         string actor,
         CancellationToken cancellationToken = default)
     {
+        if (request.CompanyId == Guid.Empty) request.CompanyId = _scope.CompanyId;
+        if (request.CompanyId == Guid.Empty || !_scope.Allows(request.CompanyId, request.Profile))
+            throw new UnauthorizedAccessException();
         await EnsureIdentityIsAvailableAsync(request.Email, request.Username, null, cancellationToken);
         var now = DateTime.UtcNow;
         var user = new User
@@ -70,6 +76,10 @@ public sealed class UserService : IUserService
             return null;
         }
 
+        if (request.CompanyId == Guid.Empty) request.CompanyId = user.CompanyId;
+        if (!_scope.Allows(user.CompanyId, user.Profile) || !_scope.Allows(request.CompanyId, request.Profile) ||
+            !_scope.CanGrant(await _userRepository.GetPermissionsAsync(id, cancellationToken)))
+            throw new UnauthorizedAccessException();
         await EnsureIdentityIsAvailableAsync(request.Email, request.Username, id, cancellationToken);
         user.CompanyId = request.CompanyId;
         user.Name = request.Name.Trim();
@@ -97,6 +107,9 @@ public sealed class UserService : IUserService
             return null;
         }
 
+        if (!_scope.Allows(user.CompanyId, user.Profile) || !_scope.CanGrant(permissionKeys) ||
+            !_scope.CanGrant(await _userRepository.GetPermissionsAsync(id, cancellationToken)))
+            throw new UnauthorizedAccessException();
         await _userRepository.ReplacePermissionsAsync(id, permissionKeys, cancellationToken);
         return await MapAsync(user, cancellationToken);
     }

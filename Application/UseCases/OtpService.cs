@@ -41,37 +41,7 @@ public class OtpService : IOtpService
     {
         var normalizedEmail = NormalizeEmail(email);
         var user = await _userRepository.GetByEmailAsync(normalizedEmail, cancellationToken);
-        if (user is null || !user.IsActive)
-        {
-            return new OtpResponse
-            {
-                Success = true,
-                Message = "Se o email estiver registado e ativo, receberá um código OTP."
-            };
-        }
-
-        var latestOtp = await _otpRepository.GetLatestByEmailAsync(normalizedEmail, cancellationToken);
-        if (latestOtp?.BlockedUntil > DateTime.UtcNow)
-        {
-            return new OtpResponse
-            {
-                Success = false,
-                Message = "Demasiadas tentativas. Tente novamente mais tarde."
-            };
-        }
-
-        var recentOtps = await _otpRepository.GetRecentByEmailAsync(
-            normalizedEmail,
-            DateTime.UtcNow.AddMinutes(-RateLimitWindowMinutes),
-            cancellationToken);
-        if (recentOtps.Count >= RateLimitRequests)
-        {
-            return new OtpResponse
-            {
-                Success = false,
-                Message = "Foram efetuados demasiados pedidos. Aguarde antes de pedir outro código."
-            };
-        }
+        if (user is null || !user.IsActive) return Accepted();
 
         var otp = new OtpCode
         {
@@ -84,23 +54,19 @@ public class OtpService : IOtpService
             IpAddress = ipAddress,
             UserAgent = userAgent
         };
-        await _otpRepository.CreateAsync(otp, cancellationToken);
+        if (!await _otpRepository.TryCreateAsync(user.Id, otp, RateLimitRequests,
+            TimeSpan.FromMinutes(RateLimitWindowMinutes), cancellationToken)) return Accepted();
 
         if (!await _emailService.SendOtpEmailAsync(normalizedEmail, otp.Code, cancellationToken))
-        {
-            otp.IsUsed = true;
-            otp.UsedAt = DateTime.UtcNow;
-            await _otpRepository.UpdateAsync(otp, cancellationToken);
-            return new OtpResponse { Success = false, Message = "Não foi possível enviar o email OTP." };
-        }
-
-        return new OtpResponse
-        {
-            Success = true,
-            Message = "OTP enviado com sucesso.",
-            ExpiresAt = otp.ExpiresAt
-        };
+            await _otpRepository.ConsumeAsync(otp.Id, DateTime.UtcNow, CancellationToken.None);
+        return Accepted();
     }
+
+    private static OtpResponse Accepted() => new()
+    {
+        Success = true,
+        Message = "Se o email estiver registado e ativo, receberá um código OTP."
+    };
 
     public async Task<OtpResponse> ValidateOtpAsync(
         string email,
@@ -122,39 +88,22 @@ public class OtpService : IOtpService
             return InvalidOtpResponse();
         }
 
-        if (otp.BlockedUntil > DateTime.UtcNow)
-        {
-            return new OtpResponse { Success = false, Message = "Conta temporariamente bloqueada." };
-        }
-
-        if (otp.IsUsed)
-        {
-            return new OtpResponse { Success = false, Message = "O código OTP já foi utilizado." };
-        }
-
-        if (DateTime.UtcNow > otp.ExpiresAt)
-        {
-            return new OtpResponse { Success = false, Message = "O código OTP expirou." };
-        }
+        if (otp.BlockedUntil > DateTime.UtcNow || otp.IsUsed || DateTime.UtcNow >= otp.ExpiresAt)
+            return InvalidOtpResponse();
 
         var expectedCode = Encoding.UTF8.GetBytes(otp.Code);
         var suppliedCode = Encoding.UTF8.GetBytes(code);
         if (expectedCode.Length != suppliedCode.Length ||
             !CryptographicOperations.FixedTimeEquals(expectedCode, suppliedCode))
         {
-            otp.FailedAttempts++;
-            if (otp.FailedAttempts >= MaxFailedAttempts)
-            {
-                otp.BlockedUntil = DateTime.UtcNow.AddMinutes(BlockDurationMinutes);
-            }
-
-            await _otpRepository.UpdateAsync(otp, cancellationToken);
+            var now = DateTime.UtcNow;
+            await _otpRepository.RecordFailureAsync(otp.Id, now, MaxFailedAttempts,
+                now.AddMinutes(BlockDurationMinutes), cancellationToken);
             return InvalidOtpResponse();
         }
 
-        otp.IsUsed = true;
-        otp.UsedAt = DateTime.UtcNow;
-        await _otpRepository.UpdateAsync(otp, cancellationToken);
+        if (!await _otpRepository.ConsumeAsync(otp.Id, DateTime.UtcNow, cancellationToken))
+            return InvalidOtpResponse();
 
         var permissions = await _userRepository.GetPermissionsAsync(user.Id, cancellationToken);
         return new OtpResponse

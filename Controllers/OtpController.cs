@@ -40,12 +40,12 @@ public class OtpController : ControllerBase
                 return BadRequest(result);
             }
 
-            _logger.LogInformation("OTP sent successfully to {Email}", request.Email);
+            _logger.LogInformation("OTP delivery processed");
             return Ok(result);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error sending OTP to {Email}", request.Email);
+            _logger.LogError("OTP operation failed: {ErrorType}", ex.GetType().Name);
             return StatusCode(500, new OtpResponse 
             { 
                 Success = false, 
@@ -77,12 +77,12 @@ public class OtpController : ControllerBase
                 return BadRequest(result);
             }
 
-            _logger.LogInformation("OTP validated successfully for {Email}", request.Email);
+            _logger.LogInformation("OTP validated");
             return Ok(result);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error validating OTP for {Email}", request.Email);
+            _logger.LogError("OTP operation failed: {ErrorType}", ex.GetType().Name);
             return StatusCode(500, new OtpResponse 
             { 
                 Success = false, 

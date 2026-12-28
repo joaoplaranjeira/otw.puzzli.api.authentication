@@ -92,6 +92,6 @@ public sealed class BootstrapAdminSeeder
 
         await _context.UserPermissions.AddRangeAsync(missingPermissions, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
-        _logger.LogInformation("Bootstrap administrator configured for {Email}", email);
+        _logger.LogInformation("Bootstrap administrator configured");
     }
 }

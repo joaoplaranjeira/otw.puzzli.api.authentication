@@ -50,9 +50,9 @@ public class LoopsEmailService : IEmailService
                 }
             };
 
-            _logger.LogInformation("Sending OTP email to {Email} with code {OtpCode}", email, otpCode);
+            _logger.LogInformation("OTP delivery processed");
 
-            var response = await _httpClient.PostAsJsonAsync(
+            using var response = await _httpClient.PostAsJsonAsync(
                 "https://app.loops.so/api/v1/transactional",
                 payload,
                 cancellationToken
@@ -60,20 +60,18 @@ public class LoopsEmailService : IEmailService
 
             if (!response.IsSuccessStatusCode)
             {
-                var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
-                _logger.LogError("Failed to send email via Loops. Status: {StatusCode}, Response: {Response}", 
-                    response.StatusCode, errorContent);
+                _logger.LogError("Loops rejected OTP delivery. Status: {StatusCode}", response.StatusCode);
             }
             else
             {
-                _logger.LogInformation("Email sent successfully via Loops to {Email}", email);
+                _logger.LogInformation("OTP delivery processed");
             }
 
             return response.IsSuccessStatusCode;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error sending email via Loops to {Email}", email);
+            _logger.LogError("OTP operation failed: {ErrorType}", ex.GetType().Name);
             return false;
         }
     }

@@ -33,8 +33,9 @@ public sealed class UserRepository : IUserRepository
             cancellationToken);
     }
 
-    public async Task<IReadOnlyList<User>> GetAllAsync(CancellationToken cancellationToken = default) =>
+    public async Task<IReadOnlyList<User>> GetAllAsync(Guid? companyId, CancellationToken cancellationToken = default) =>
         await _context.Users
+            .Where(user => companyId == null || user.CompanyId == companyId)
             .AsNoTracking()
             .OrderBy(user => user.Name)
             .ThenBy(user => user.Id)

@@ -33,7 +33,14 @@ public sealed class PermissionsController : ControllerBase
         [FromBody] ReplacePermissionsRequest request,
         CancellationToken cancellationToken)
     {
-        var user = await _userService.ReplacePermissionsAsync(userId, request.PermissionKeys, cancellationToken);
-        return user is null ? NotFound() : Ok(user);
+        try
+        {
+            var user = await _userService.ReplacePermissionsAsync(userId, request.PermissionKeys, cancellationToken);
+            return user is null ? NotFound() : Ok(user);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
     }
 }

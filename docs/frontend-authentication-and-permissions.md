@@ -45,13 +45,13 @@ Resposta de sucesso:
 ```json
 {
   "success": true,
-  "message": "OTP enviado com sucesso.",
-  "expiresAt": "2026-08-16T15:10:00Z",
+  "message": "Se o email estiver registado e ativo, receberá um código OTP.",
+  "expiresAt": null,
   "token": null
 }
 ```
 
-Por segurança, um email inexistente ou inativo também pode produzir `200` com uma mensagem genérica. O frontend deve sempre apresentar a mensagem devolvida e avançar para o ecrã do código, sem tentar inferir se o email existe.
+Os pedidos válidos devolvem a mesma resposta para contas ativas, inativas, inexistentes, bloqueadas ou sujeitas a limites de envio. O código expira após 10 minutos. Configure as origens autorizadas do frontend em `Cors__AllowedOrigins__0`, `Cors__AllowedOrigins__1` e seguintes.
 
 ### 2.2. Validar OTP
 

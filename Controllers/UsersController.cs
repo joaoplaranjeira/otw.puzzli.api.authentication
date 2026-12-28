@@ -45,7 +45,7 @@ public sealed class UsersController : ControllerBase
     }
 
     [HttpPost]
-    [AllowAnonymous]
+    [RequirePermission(PermissionKeys.UsersCreate)]
     public async Task<ActionResult<UserResponse>> Create(
         [FromBody] CreateUserRequest request,
         CancellationToken cancellationToken)
@@ -54,6 +54,10 @@ public sealed class UsersController : ControllerBase
         {
             var user = await _userService.CreateAsync(request, GetActor(), cancellationToken);
             return CreatedAtAction(nameof(GetById), new { id = user.Id }, user);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
         }
         catch (InvalidOperationException exception)
         {
@@ -72,6 +76,10 @@ public sealed class UsersController : ControllerBase
         {
             var user = await _userService.UpdateAsync(id, request, GetActor(), cancellationToken);
             return user is null ? NotFound() : Ok(user);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
         }
         catch (InvalidOperationException exception)
         {
