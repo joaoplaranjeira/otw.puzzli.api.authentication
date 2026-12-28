@@ -61,17 +61,21 @@ public sealed class UserRepository : IUserRepository
             .OrderBy(permission => permission)
             .ToListAsync(cancellationToken);
 
-    public async Task<T?> WithLockedUserAsync<T>(long id, Func<User, Task<T>> action, CancellationToken ct) where T : class
+    public async Task<T?> WithLockedUserAsync<T>(long id, Func<User, Task<T>> action, CancellationToken ct, long? actorId = null) where T : class
     {
         await using var tx = await _context.Database.BeginTransactionAsync(ct);
-        var query = _context.Database.ProviderName == "Pomelo.EntityFrameworkCore.MySql"
-            ? _context.Users.FromSqlInterpolated($"SELECT * FROM Users WHERE Id = {id} FOR UPDATE")
-            : _context.Users.Where(u => u.Id == id);
-        var user = (await query.AsNoTracking().ToListAsync(ct)).SingleOrDefault();
-        if (user == null) return null;
-        var tracked = _context.Users.Local.FirstOrDefault(u => u.Id == id);
-        if (tracked != null) _context.Entry(tracked).State = EntityState.Detached;
-        _context.Users.Attach(user);
+        foreach (var key in new[] { id, actorId ?? id }.Distinct().Order())
+        {
+            var query = _context.Database.ProviderName == "Pomelo.EntityFrameworkCore.MySql"
+                ? _context.Users.FromSqlInterpolated($"SELECT * FROM Users WHERE Id = {key} FOR UPDATE")
+                : _context.Users.Where(u => u.Id == key);
+            var fresh = (await query.AsNoTracking().ToListAsync(ct)).SingleOrDefault();
+            if (fresh == null) return null;
+            var tracked = _context.Users.Local.FirstOrDefault(u => u.Id == key);
+            if (tracked != null) _context.Entry(tracked).State = EntityState.Detached;
+            _context.Users.Attach(fresh);
+        }
+        var user = _context.Users.Local.Single(u => u.Id == id);
         var result = await action(user);
         await tx.CommitAsync(ct);
         return result;

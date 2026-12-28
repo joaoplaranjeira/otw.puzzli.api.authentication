@@ -1,4 +1,5 @@
 using Application.DTOs;
+using Application.Security;
 using Domain.Entities;
 using Domain.Repositories;
 
@@ -42,6 +43,9 @@ public sealed class UserService : IUserService
         if (request.CompanyId == Guid.Empty) request.CompanyId = _scope.CompanyId;
         if (request.CompanyId == Guid.Empty || !_scope.Allows(request.CompanyId, request.Profile))
             throw new UnauthorizedAccessException();
+        return await _userRepository.WithLockedUserAsync<UserResponse>(_scope.ActorId, async current =>
+        {
+        await CheckActorAsync(PermissionKeys.UsersCreate, cancellationToken);
         await EnsureIdentityIsAvailableAsync(request.Email, request.Username, null, cancellationToken);
         var now = DateTime.UtcNow;
         var user = new User
@@ -62,6 +66,7 @@ public sealed class UserService : IUserService
 
         await _userRepository.CreateAsync(user, cancellationToken);
         return await MapAsync(user, cancellationToken);
+        }, cancellationToken) ?? throw new UnauthorizedAccessException();
     }
 
     public async Task<UserResponse?> UpdateAsync(
@@ -72,6 +77,8 @@ public sealed class UserService : IUserService
     {
         return await _userRepository.WithLockedUserAsync<UserResponse>(id, async user =>
         {
+            await CheckActorAsync(PermissionKeys.UsersEdit, cancellationToken);
+            if (!_scope.Allows(user.CompanyId, user.Profile)) return null!;
             if (request.CompanyId == Guid.Empty) request.CompanyId = user.CompanyId;
             if (!_scope.Allows(user.CompanyId, user.Profile) || !_scope.Allows(request.CompanyId, request.Profile) ||
                 !_scope.CanGrant(await _userRepository.GetPermissionsAsync(id, cancellationToken)))
@@ -90,7 +97,7 @@ public sealed class UserService : IUserService
             await _userRepository.SaveChangesAsync(cancellationToken);
 
             return await MapAsync(user, cancellationToken);
-        }, cancellationToken);
+        }, cancellationToken, _scope.ActorId);
     }
 
     public async Task<UserResponse?> ReplacePermissionsAsync(
@@ -100,12 +107,21 @@ public sealed class UserService : IUserService
     {
         return await _userRepository.WithLockedUserAsync<UserResponse>(id, async user =>
         {
+            await CheckActorAsync(PermissionKeys.PermissionsEdit, cancellationToken);
+            if (!_scope.Allows(user.CompanyId, user.Profile)) return null!;
             if (!_scope.Allows(user.CompanyId, user.Profile) || !_scope.CanGrant(permissionKeys) ||
                 !_scope.CanGrant(await _userRepository.GetPermissionsAsync(id, cancellationToken)))
                 throw new UnauthorizedAccessException();
             await _userRepository.ReplacePermissionsAsync(id, permissionKeys, cancellationToken);
             return await MapAsync(user, cancellationToken);
-        }, cancellationToken);
+        }, cancellationToken, _scope.ActorId);
+    }
+
+    private async Task CheckActorAsync(string required, CancellationToken ct)
+    {
+        var actor = await _userRepository.GetByIdAsync(_scope.ActorId, ct);
+        if (actor == null || !_scope.Matches(actor, await _userRepository.GetPermissionsAsync(actor.Id, ct), required))
+            throw new UnauthorizedAccessException();
     }
 
     private async Task EnsureIdentityIsAvailableAsync(

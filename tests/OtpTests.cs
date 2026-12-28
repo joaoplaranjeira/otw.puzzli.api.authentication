@@ -41,16 +41,22 @@ public sealed class OtpTests : IAsyncLifetime, IEmailService, ITokenService
     public async Task CompanyManagersCannotManageOtherCompaniesOrGrantGlobalAccess()
     {
         var company = Guid.NewGuid();
+        var actor = new User { Email = "manager@example.test", CompanyId = company, IsActive = true, InsertedUser = "test" };
+        db.Users.Add(actor);
+        await db.SaveChangesAsync();
+        var permissions = new[] { "users.view", "users.create", "users.edit", "permissions.edit" };
+        await new UserRepository(db).ReplacePermissionsAsync(actor.Id, permissions);
         var principal = new ClaimsPrincipal(new ClaimsIdentity([
-            new Claim("companyId", company.ToString()), new Claim("permissions", "users.view")
+            new Claim("companyId", company.ToString()), new Claim("sub", actor.Id.ToString()),
+            ..permissions.Select(p => new Claim("permissions", p))
         ], "test"));
         var users = new UserService(new UserRepository(db), new UserScope(principal));
         var other = await db.Users.FirstAsync();
         Assert.Null(await users.GetByIdAsync(other.Id));
-        Assert.Empty(await users.GetAllAsync());
+        Assert.Single(await users.GetAllAsync());
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => users.CreateAsync(
             new CreateUserRequest { CompanyId = company, Profile = "Administrador Sistema" }, "test"));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => users.ReplacePermissionsAsync(other.Id, []));
+        Assert.Null(await users.ReplacePermissionsAsync(other.Id, []));
         other = await db.Users.SingleAsync(u => u.Id == other.Id);
         other.CompanyId = company;
         await db.SaveChangesAsync();
@@ -62,11 +68,13 @@ public sealed class OtpTests : IAsyncLifetime, IEmailService, ITokenService
         Assert.Equal(company, created.CompanyId);
         var update = new UpdateUserRequest { Email = "changed@example.test", Username = "new", Name = "New" };
         Assert.Equal(company, (await users.UpdateAsync(created.Id, update, "test"))!.CompanyId);
-        await new UserRepository(db).ReplacePermissionsAsync(created.Id, ["permissions.edit"]);
+        await new UserRepository(db).ReplacePermissionsAsync(created.Id, ["management.reports.manage"]);
         update.Email = "other@example.test";
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => users.UpdateAsync(created.Id, update, "test"));
         Assert.Equal("changed@example.test", (await users.GetByIdAsync(created.Id))!.Email);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => users.ReplacePermissionsAsync(other.Id, ["users.edit"]));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => users.ReplacePermissionsAsync(other.Id, ["management.reports.manage"]));
+        await new UserRepository(db).ReplacePermissionsAsync(actor.Id, ["users.view"]);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => users.ReplacePermissionsAsync(actor.Id, permissions));
     }
 
     [Fact]

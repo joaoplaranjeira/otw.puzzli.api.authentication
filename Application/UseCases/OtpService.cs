@@ -82,6 +82,10 @@ public class OtpService : IOtpService
             return InvalidOtpResponse();
         }
 
+        return await _userRepository.WithLockedUserAsync<OtpResponse>(user.Id, async current =>
+        {
+        if (!current.IsActive || !string.Equals(current.Email, normalizedEmail, StringComparison.OrdinalIgnoreCase))
+            return InvalidOtpResponse();
         var otp = await _otpRepository.GetLatestByEmailAsync(normalizedEmail, cancellationToken);
         if (otp is null)
         {
@@ -110,8 +114,9 @@ public class OtpService : IOtpService
         {
             Success = true,
             Message = "Autenticação concluída com sucesso.",
-            Token = _tokenService.GenerateToken(user, permissions)
+            Token = _tokenService.GenerateToken(current, permissions)
         };
+        }, cancellationToken) ?? InvalidOtpResponse();
     }
 
     private static string GenerateOtpCode() =>
