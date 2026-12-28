@@ -19,6 +19,9 @@ public sealed class UserService : IUserService
 
     public async Task<IReadOnlyList<UserResponse>> GetAllAsync(CancellationToken cancellationToken = default)
     {
+        return await _userRepository.WithLockedUserAsync<IReadOnlyList<UserResponse>>(_scope.ActorId, async actor =>
+        {
+        await CheckActorAsync(PermissionKeys.UsersView, cancellationToken);
         var users = await _userRepository.GetAllAsync(_scope.Global ? null : _scope.CompanyId, cancellationToken);
         var responses = new List<UserResponse>(users.Count);
         foreach (var user in users.Where(u => _scope.Allows(u.CompanyId, u.Profile)))
@@ -27,12 +30,17 @@ public sealed class UserService : IUserService
         }
 
         return responses;
+        }, cancellationToken) ?? throw new UnauthorizedAccessException();
     }
 
-    public async Task<UserResponse?> GetByIdAsync(long id, CancellationToken cancellationToken = default)
+    public async Task<UserResponse?> GetByIdAsync(long id, CancellationToken cancellationToken = default,
+        string permission = PermissionKeys.UsersView)
     {
-        var user = await _userRepository.GetByIdAsync(id, cancellationToken);
-        return user is null || !_scope.Allows(user.CompanyId, user.Profile) ? null : await MapAsync(user, cancellationToken);
+        return await _userRepository.WithLockedUserAsync<UserResponse>(id, async user =>
+        {
+            await CheckActorAsync(permission, cancellationToken);
+            return !_scope.Allows(user.CompanyId, user.Profile) ? null! : await MapAsync(user, cancellationToken);
+        }, cancellationToken, _scope.ActorId);
     }
 
     public async Task<UserResponse> CreateAsync(
@@ -84,6 +92,8 @@ public sealed class UserService : IUserService
                 !_scope.CanGrant(await _userRepository.GetPermissionsAsync(id, cancellationToken)))
                 throw new UnauthorizedAccessException();
             await EnsureIdentityIsAvailableAsync(request.Email, request.Username, id, cancellationToken);
+            if (user.Email != null && !string.Equals(user.Email, NormalizeEmail(request.Email), StringComparison.OrdinalIgnoreCase))
+                await _userRepository.InvalidateCodesAsync(user.Email, cancellationToken);
             user.CompanyId = request.CompanyId;
             user.Name = request.Name.Trim();
             user.Username = request.Username.Trim();
@@ -145,8 +155,9 @@ public sealed class UserService : IUserService
 
     public async Task<UserResponse?> GetCurrentAsync(long id, CancellationToken cancellationToken)
     {
-        var user = await _userRepository.GetByIdAsync(id, cancellationToken);
-        return user is { IsActive: true } ? await MapAsync(user, cancellationToken) : null;
+        if (id != _scope.ActorId) return null;
+        return await _userRepository.WithLockedUserAsync<UserResponse>(id, async user =>
+            user.IsActive ? await MapAsync(user, cancellationToken) : null!, cancellationToken);
     }
 
     private async Task<UserResponse> MapAsync(User user, CancellationToken cancellationToken) => new()

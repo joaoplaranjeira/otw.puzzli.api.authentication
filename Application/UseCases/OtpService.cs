@@ -52,7 +52,7 @@ public class OtpService : IOtpService
             ExpiresAt = DateTime.UtcNow.AddMinutes(OtpExpirationMinutes),
             IsUsed = false,
             IpAddress = ipAddress,
-            UserAgent = userAgent
+            UserAgent = userAgent is { Length: > 500 } ? userAgent[..500] : userAgent
         };
         if (!await _otpRepository.TryCreateAsync(user.Id, otp, RateLimitRequests,
             TimeSpan.FromMinutes(RateLimitWindowMinutes), cancellationToken)) return Accepted();

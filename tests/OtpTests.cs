@@ -74,7 +74,19 @@ public sealed class OtpTests : IAsyncLifetime, IEmailService, ITokenService
         Assert.Equal("changed@example.test", (await users.GetByIdAsync(created.Id))!.Email);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => users.ReplacePermissionsAsync(other.Id, ["management.reports.manage"]));
         await new UserRepository(db).ReplacePermissionsAsync(actor.Id, ["users.view"]);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => users.GetAllAsync());
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => users.ReplacePermissionsAsync(actor.Id, permissions));
+    }
+
+    [Fact]
+    public async Task ChangingEmailInvalidatesPreviousCodes()
+    {
+        await Service.SendOtpAsync(Email, null, new string('a', 501));
+        var code = await db.OtpCodes.AsNoTracking().SingleAsync();
+        Assert.Equal(500, code.UserAgent!.Length);
+        var repository = new UserRepository(db);
+        await repository.InvalidateCodesAsync(Email, default);
+        Assert.False((await Service.ValidateOtpAsync(Email, sent!, null, null)).Success);
     }
 
     [Fact]

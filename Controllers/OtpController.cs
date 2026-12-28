@@ -28,12 +28,15 @@ public class OtpController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<OtpResponse>> SendOtp([FromBody] SendOtpRequest request, CancellationToken cancellationToken)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
             var userAgent = Request.Headers.UserAgent.ToString();
 
             var result = await _otpService.SendOtpAsync(request.Email, ipAddress, userAgent, cancellationToken);
+            var remaining = TimeSpan.FromSeconds(2) - System.Diagnostics.Stopwatch.GetElapsedTime(started);
+            if (remaining > TimeSpan.Zero) await Task.Delay(remaining, cancellationToken);
 
             if (!result.Success)
             {

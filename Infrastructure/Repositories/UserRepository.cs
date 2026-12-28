@@ -61,9 +61,16 @@ public sealed class UserRepository : IUserRepository
             .OrderBy(permission => permission)
             .ToListAsync(cancellationToken);
 
+    public async Task InvalidateCodesAsync(string email, CancellationToken ct)
+    {
+        var normalized = NormalizeEmail(email);
+        await _context.OtpCodes.Where(x => x.Email == normalized && !x.IsUsed)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsUsed, true), ct);
+    }
+
     public async Task<T?> WithLockedUserAsync<T>(long id, Func<User, Task<T>> action, CancellationToken ct, long? actorId = null) where T : class
     {
-        await using var tx = await _context.Database.BeginTransactionAsync(ct);
+        await using var tx = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
         foreach (var key in new[] { id, actorId ?? id }.Distinct().Order())
         {
             var query = _context.Database.ProviderName == "Pomelo.EntityFrameworkCore.MySql"

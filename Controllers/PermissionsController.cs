@@ -22,7 +22,7 @@ public sealed class PermissionsController : ControllerBase
     [RequirePermission(PermissionKeys.PermissionsView)]
     public async Task<ActionResult<IReadOnlyList<string>>> Get(long userId, CancellationToken cancellationToken)
     {
-        var user = await _userService.GetByIdAsync(userId, cancellationToken);
+        var user = await _userService.GetByIdAsync(userId, cancellationToken, PermissionKeys.PermissionsView);
         return user is null ? NotFound() : Ok(user.Permissions);
     }
 
