@@ -32,7 +32,7 @@ public sealed class UsersController : ControllerBase
             return Unauthorized();
         }
 
-        var user = await _userService.GetByIdAsync(userId, cancellationToken);
+        var user = await _userService.GetCurrentAsync(userId, cancellationToken);
         return user is null ? NotFound() : Ok(user);
     }
 

@@ -70,30 +70,27 @@ public sealed class UserService : IUserService
         string actor,
         CancellationToken cancellationToken = default)
     {
-        var user = await _userRepository.GetByIdAsync(id, cancellationToken);
-        if (user is null)
+        return await _userRepository.WithLockedUserAsync<UserResponse>(id, async user =>
         {
-            return null;
-        }
+            if (request.CompanyId == Guid.Empty) request.CompanyId = user.CompanyId;
+            if (!_scope.Allows(user.CompanyId, user.Profile) || !_scope.Allows(request.CompanyId, request.Profile) ||
+                !_scope.CanGrant(await _userRepository.GetPermissionsAsync(id, cancellationToken)))
+                throw new UnauthorizedAccessException();
+            await EnsureIdentityIsAvailableAsync(request.Email, request.Username, id, cancellationToken);
+            user.CompanyId = request.CompanyId;
+            user.Name = request.Name.Trim();
+            user.Username = request.Username.Trim();
+            user.Email = NormalizeEmail(request.Email);
+            user.Role = request.Role?.Trim();
+            user.PhotoUrl = request.PhotoUrl?.Trim();
+            user.Profile = request.Profile?.Trim();
+            user.IsActive = request.IsActive;
+            user.UpdatedUser = actor;
+            user.UpdatedDate = DateTime.UtcNow;
+            await _userRepository.SaveChangesAsync(cancellationToken);
 
-        if (request.CompanyId == Guid.Empty) request.CompanyId = user.CompanyId;
-        if (!_scope.Allows(user.CompanyId, user.Profile) || !_scope.Allows(request.CompanyId, request.Profile) ||
-            !_scope.CanGrant(await _userRepository.GetPermissionsAsync(id, cancellationToken)))
-            throw new UnauthorizedAccessException();
-        await EnsureIdentityIsAvailableAsync(request.Email, request.Username, id, cancellationToken);
-        user.CompanyId = request.CompanyId;
-        user.Name = request.Name.Trim();
-        user.Username = request.Username.Trim();
-        user.Email = NormalizeEmail(request.Email);
-        user.Role = request.Role?.Trim();
-        user.PhotoUrl = request.PhotoUrl?.Trim();
-        user.Profile = request.Profile?.Trim();
-        user.IsActive = request.IsActive;
-        user.UpdatedUser = actor;
-        user.UpdatedDate = DateTime.UtcNow;
-        await _userRepository.SaveChangesAsync(cancellationToken);
-
-        return await MapAsync(user, cancellationToken);
+            return await MapAsync(user, cancellationToken);
+        }, cancellationToken);
     }
 
     public async Task<UserResponse?> ReplacePermissionsAsync(
@@ -101,17 +98,14 @@ public sealed class UserService : IUserService
         IReadOnlyList<string> permissionKeys,
         CancellationToken cancellationToken = default)
     {
-        var user = await _userRepository.GetByIdAsync(id, cancellationToken);
-        if (user is null)
+        return await _userRepository.WithLockedUserAsync<UserResponse>(id, async user =>
         {
-            return null;
-        }
-
-        if (!_scope.Allows(user.CompanyId, user.Profile) || !_scope.CanGrant(permissionKeys) ||
-            !_scope.CanGrant(await _userRepository.GetPermissionsAsync(id, cancellationToken)))
-            throw new UnauthorizedAccessException();
-        await _userRepository.ReplacePermissionsAsync(id, permissionKeys, cancellationToken);
-        return await MapAsync(user, cancellationToken);
+            if (!_scope.Allows(user.CompanyId, user.Profile) || !_scope.CanGrant(permissionKeys) ||
+                !_scope.CanGrant(await _userRepository.GetPermissionsAsync(id, cancellationToken)))
+                throw new UnauthorizedAccessException();
+            await _userRepository.ReplacePermissionsAsync(id, permissionKeys, cancellationToken);
+            return await MapAsync(user, cancellationToken);
+        }, cancellationToken);
     }
 
     private async Task EnsureIdentityIsAvailableAsync(
@@ -123,14 +117,20 @@ public sealed class UserService : IUserService
         var emailOwner = await _userRepository.GetByEmailAsync(email, cancellationToken);
         if (emailOwner is not null && emailOwner.Id != currentUserId)
         {
-            throw new InvalidOperationException("Já existe um utilizador com este email.");
+            throw new InvalidOperationException("Identificação indisponível.");
         }
 
         var usernameOwner = await _userRepository.GetByUsernameAsync(username, cancellationToken);
         if (usernameOwner is not null && usernameOwner.Id != currentUserId)
         {
-            throw new InvalidOperationException("Já existe um utilizador com este username.");
+            throw new InvalidOperationException("Identificação indisponível.");
         }
+    }
+
+    public async Task<UserResponse?> GetCurrentAsync(long id, CancellationToken cancellationToken)
+    {
+        var user = await _userRepository.GetByIdAsync(id, cancellationToken);
+        return user is { IsActive: true } ? await MapAsync(user, cancellationToken) : null;
     }
 
     private async Task<UserResponse> MapAsync(User user, CancellationToken cancellationToken) => new()

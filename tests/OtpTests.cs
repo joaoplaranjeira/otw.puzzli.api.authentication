@@ -51,6 +51,7 @@ public sealed class OtpTests : IAsyncLifetime, IEmailService, ITokenService
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => users.CreateAsync(
             new CreateUserRequest { CompanyId = company, Profile = "Administrador Sistema" }, "test"));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => users.ReplacePermissionsAsync(other.Id, []));
+        other = await db.Users.SingleAsync(u => u.Id == other.Id);
         other.CompanyId = company;
         await db.SaveChangesAsync();
         Assert.NotNull(await users.GetByIdAsync(other.Id));

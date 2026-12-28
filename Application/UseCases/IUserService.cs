@@ -4,6 +4,7 @@ namespace Application.UseCases;
 
 public interface IUserService
 {
+    Task<UserResponse?> GetCurrentAsync(long id, CancellationToken cancellationToken);
     Task<IReadOnlyList<UserResponse>> GetAllAsync(CancellationToken cancellationToken = default);
     Task<UserResponse?> GetByIdAsync(long id, CancellationToken cancellationToken = default);
     Task<UserResponse> CreateAsync(CreateUserRequest request, string actor, CancellationToken cancellationToken = default);
