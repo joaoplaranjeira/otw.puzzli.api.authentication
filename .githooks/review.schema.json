@@ -1,9 +1,0 @@
-{
-  "type": "object",
-  "properties": {
-    "verdict": { "type": "string", "enum": ["aprovado", "reprovado", "inconclusivo"] },
-    "summary": { "type": "string" }
-  },
-  "required": ["verdict", "summary"],
-  "additionalProperties": false
-}
